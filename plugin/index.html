@@ -32,6 +32,39 @@
       })
     }
 
+    /**
+     * 현재 선택 "범위" 조회 (v1.3). 단일 셀을 골라도 A1:A1 형태로 정규화해 돌려준다.
+     * sheet 는 시트명, address 는 시트명 없는 A1:C10, ref 는 'Sheet1!A1:C10' 완전 참조.
+     */
+    function getSelectionRange(done) {
+      window.Asc.plugin.callCommand(function () {
+        var sheet = Api.GetActiveSheet()
+        var sel = sheet.GetSelection()
+        // GetAddress(row절대, col절대, 형식, 시트명포함) — 시트명은 따로 붙여 이스케이프를 통제한다
+        var address = sel.GetAddress(false, false)
+        // 단일 셀이면 'A1' 로 오므로 'A1:A1' 로 정규화 (소비처의 범위 정규식과 형식 일치)
+        if (address.indexOf(':') === -1) address = address + ':' + address
+        var name = sheet.GetName()
+        // 행·열 수는 주소에서 계산한다 — 에디터 API 는 열 개수 getter 를 노출하지 않아
+        // 한쪽만 null 이 되는 것을 피한다 (A1:C10 → cols 3, rows 10)
+        var rows = null
+        var cols = null
+        var m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(address)
+        if (m) {
+          var colNum = function (s) {
+            var n = 0
+            for (var i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64)
+            return n
+          }
+          cols = Math.abs(colNum(m[3]) - colNum(m[1])) + 1
+          rows = Math.abs(parseInt(m[4], 10) - parseInt(m[2], 10)) + 1
+        }
+        return { sheet: name, address: address, ref: name + '!' + address, rows: rows, cols: cols }
+      }, false, false, function (result) {
+        done(result || null)
+      })
+    }
+
     function handleRequest(msg) {
       if (msg.type === 'insertPlaceholder') {
         var text = '#{' + String(msg.dataName || '') + '}'
@@ -69,6 +102,20 @@
         })
         return
       }
+      if (msg.type === 'getSelectionRange') {
+        if (editorType() !== 'cell') {
+          port.postMessage({ id: msg.id, ok: false, error: 'cell 에디터 전용' })
+          return
+        }
+        getSelectionRange(function (sel) {
+          port.postMessage({
+            id: msg.id, ok: !!sel,
+            sheet: sel && sel.sheet, address: sel && sel.address, ref: sel && sel.ref,
+            rows: sel && sel.rows, cols: sel && sel.cols,
+          })
+        })
+        return
+      }
       port.postMessage({ id: msg.id, ok: false, error: 'unknown type: ' + msg.type })
     }
 
@@ -90,9 +137,17 @@
           clearTimeout(debounce)
           debounce = setTimeout(function () {
             getActiveCell(function (cell) {
-              if (cell && port) {
-                port.postMessage({ type: 'selectionChanged', address: cell.address, value: cell.value })
-              }
+              if (!cell || !port) return
+              // v1.3: 활성 셀에 더해 선택 "범위" 도 함께 싣는다 (기존 address/value 는 그대로 유지 — 하위호환)
+              getSelectionRange(function (sel) {
+                if (!port) return
+                port.postMessage({
+                  type: 'selectionChanged',
+                  address: cell.address,
+                  value: cell.value,
+                  range: sel ? { sheet: sel.sheet, address: sel.address, ref: sel.ref, rows: sel.rows, cols: sel.cols } : null,
+                })
+              })
             })
           }, 300)
         })

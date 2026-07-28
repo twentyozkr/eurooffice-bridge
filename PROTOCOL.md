@@ -23,6 +23,7 @@ works-ui(임베더) ↔ eo-bridge(브릿지 페이지) 간 `window.postMessage` 
 | `eo:load` | `{ docType: "cell"\|"word"\|"slide", fileType: "xlsx"\|"docx"\|"pptx", mode: "edit"\|"view", key, url, title, callbackUrl?, lang?, logo?, user?, ui?, token?, theme? }` | `{ ok }` — 이후 `eo:documentReady` 이벤트가 실제 로드 완료 신호 |
 | `eo:insertPlaceholder` | `{ dataName }` — cell: 활성 셀 값 교체 / word·slide: 커서 위치에 텍스트 삽입 (edit 모드 전용) | `{ ok, address, value }` |
 | `eo:getActiveCell` | `{}` (cell 에디터 전용) | `{ ok, address, value }` |
+| `eo:getSelectionRange` | `{}` (cell 에디터 전용, v1.3) | `{ ok, sheet, address, ref, rows, cols }` |
 | `eo:destroy` | `{}` | `{ ok }` |
 
 - `url` / `callbackUrl` 은 **DocumentServer 컨테이너 관점** 주소여야 한다 (예: `http://host.docker.internal:9020/...`)
@@ -38,13 +39,24 @@ works-ui(임베더) ↔ eo-bridge(브릿지 페이지) 간 `window.postMessage` 
 - `theme` (선택, v1.2): `"light"` | `"dark"` — 임베더의 테마를 에디터 UI 테마(DS uiTheme)로 동기화.
   생략 시 DS 기본(사용자 로컬 설정) 유지. 런타임 전환 메시지는 없으므로 임베더가 테마 변경 시 새 `eo:load` 로 재로드한다
 
+### `eo:getSelectionRange` (v1.3)
+
+드래그로 잡은 **선택 영역**을 돌려준다 (`eo:getActiveCell` 은 활성 셀 1칸만 준다).
+
+| 필드 | 예 | 설명 |
+|---|---|---|
+| `sheet` | `Sheet1` | 시트명 |
+| `address` | `A1:C10` | 시트명 없는 범위. 단일 셀을 골라도 `A1:A1` 로 정규화된다 |
+| `ref` | `Sheet1!A1:C10` | 시트명까지 붙인 완전 참조 — 보통 이 값을 그대로 저장하면 된다 |
+| `rows` / `cols` | `10` / `3` | 선택 행·열 수 (에디터가 API 를 지원하지 않으면 `null`) |
+
 ## 이벤트 (브릿지 → 임베더, id 없음)
 
 | type | payload | 시점 |
 |---|---|---|
 | `eo:ready` | `{ version }` | 브릿지 페이지 준비 완료 (이후 요청 수신 가능) |
 | `eo:documentReady` | `{ key }` | 에디터 문서 로드 완료 |
-| `eo:selectionChanged` | `{ address, value }` | 활성 셀 변경 (best-effort, edit 모드) |
+| `eo:selectionChanged` | `{ address, value, range }` | 활성 셀 변경 (best-effort, edit 모드). `range` 는 v1.3 추가 — `eo:getSelectionRange` 와 같은 모양이고, 지원하지 않으면 `null` |
 | `eo:error` | `{ code, message }` | 에디터/브릿지 오류 |
 
 ## 보안
